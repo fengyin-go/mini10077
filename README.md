@@ -2,20 +2,20 @@
 
 修复师用手机离线记录文物病害、工序与材料，联网后仍可核对本机留存的修复日志。
 
-界面使用 Vue 3 + Vite + TypeScript。业务数据由
-`frontend/src/data/` 下的本地数据层提供：首次打开用示例数据播种，之后的登记、筛选与状态流转
-结果都持久化在浏览器 `localStorage` 里，刷新或重开浏览器都还在。dev server 已关掉自动打开页面，
-启动后按终端打印的地址手工打开。
+界面使用 Vue 3 + Vite + TypeScript。业务数据由 `frontend/src/data/` 下的本地数据层提供：
+首次打开用示例数据播种，之后的登记、筛选与状态流转结果都持久化在浏览器 `localStorage` 里，
+刷新或重开浏览器都还在。dev server 已关掉自动打开页面，启动后按终端打印的地址手工打开。
 
 ## 目录结构
 
 ```text
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端（唯一运行单元）
-│   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/domain/           每个模块独立数据计算与状态逻辑
-│   ├── src/api/local-service.ts   本地数据服务：列表、筛选、动作流转、导出
+│   ├── src/views/WorkbenchView.vue   全部模块共享工作台
+│   ├── src/domain/           每个模块独立的校验、前置条件、跨模块写入与派生口径
+│   ├── src/api/local-service.ts   本地数据服务：事务、列表、筛选、动作流转、导出
 │   ├── src/data/             模块元数据 / 示例数据 / localStorage 持久化
+│   ├── tests/                业务链路断言
 │   └── vite.config.ts        dev server 配置（open: false，无 /api 代理）
 ├── .gitignore
 └── docker-compose.yml
@@ -31,11 +31,12 @@ npm run dev
 
 前端默认监听 `http://127.0.0.1:5293/`，dev server 不会自动打开浏览器，需要自己访问。
 
-生产构建：
+生产构建与业务链路测试：
 
 ```bash
 cd frontend
 npm run build
+npm test
 ```
 
 ## 业务模块
@@ -63,16 +64,37 @@ npm run build
 | 审计记录 | `audit` | 审计记录 | 审计编号、操作对象、操作类型 |
 | 修复人员 | `member` | 人员 | 人员编号、姓名、专业方向 |
 
+## 贯通的业务链路
+
+每条链路都是「用户操作 → 业务处理 → 可核验结果 → 下游使用」，动作前置条件与跨模块写入都写在
+`frontend/src/domain/<模块>.ts`，由 `local-service.ts` 在一次事务里落盘。
+
+1. 确认病害 → 文物才有修复依据 → 文物档案才能开始修复。
+2. 批准方案 → 同文物在编方案一并退回 → 工序记录才能开始执行。
+3. 提交复核材料 → 工序才能完成 → 未登记的材料使用被连带撤回。
+4. 工序全部收尾且材料复核完毕 → 文物才能完成修复 → 完工结论写入审计记录。
+5. 标记环境超限 → 生成展厅异常单 → 闭环时写入审计记录。
+6. 批准借展 → 位置记录同步出库；登记归还 → 位置记录同步回库。
+7. 确认接班 → 移交清单里的待提交草稿改由接班人负责；撤回交接再退回交班人。
+8. 提交草稿 → 按草稿类型落地为正式记录；目标已存在且内容不一致时标记冲突待处理。
+9. 提交小结校验填写口径与台账推导一致 → 审核通过生成导出记录。
+10. 发起导出冻结目标内容摘要 → 目标改动后重试会记为失败并写明原因。
+11. 标记返工 → 该文物已完成的工序退回待执行。
+12. 安排休假 → 名下未收尾工序转给接手人。
+13. 影像与定位核对通过 → 写入审计记录 → 文物才能归档。
+
 ## 约定
 
-- 所有模块共享 `frontend/src/views/WorkbenchView.vue|tsx`，读写统一走
+- 所有模块共享 `frontend/src/views/WorkbenchView.vue`，读写统一走
   `frontend/src/api/local-service.ts`。
-- 字段、状态、动作与流转目标集中在 `frontend/src/data/modules.ts`；示例数据在
+- 字段、状态、动作、状态机与补充输入集中在 `frontend/src/data/modules.ts`；示例数据在
   `frontend/src/data/seed.ts`。
-- 状态流转由 `local-service.ts` 统一落盘，模块级字段校验和动作规则在
-  `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
+- 一次动作可能同时改写本行、跨模块改写与跨模块新建，全部成功才一次性落盘；任何一步校验不过，
+  整次动作不写盘。
+- 每条记录带修订版本，界面按载入时的版本提交动作，被他人更新过的记录会拒绝执行。
 - 想回到初始数据：清掉浏览器里 `heritage-restore-note:entries` 这一项，或调用 `resetModule(模块)`。
 
 ## 工作台使用
 
-移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，确认的日志存于 IndexedDB。支持定位、离线重开及 JSON 导出，数据按设备及站点保留。
+移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，
+确认的现场记录存于 IndexedDB。支持采集点定位、离线重开及 JSON 导出，数据按设备保留。

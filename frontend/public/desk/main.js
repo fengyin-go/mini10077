@@ -41,7 +41,7 @@ $("note").value = draft.note || "";
 function coordinates(point) {
   return point
     ? `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}（±${Math.round(point.accuracy)} 米）`
-    : "尚未定位";
+    : "尚未采集定位";
 }
 $("location").textContent = coordinates(draft.point);
 function saveDraft() {
@@ -57,7 +57,7 @@ $("form").addEventListener("input", saveDraft);
 window.addEventListener("pagehide", saveDraft);
 action($("locate"), "click", async () => {
   if (!navigator.geolocation)
-    throw new Error("此设备无法定位，可以手工填写点位");
+    throw new Error("此设备无法定位，可以手工填写采集点");
   const activeDraft = draft;
   const pos = await new Promise((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(resolve, reject, {
@@ -73,7 +73,7 @@ action($("locate"), "click", async () => {
   };
   $("location").textContent = coordinates(draft.point);
   saveDraft();
-  notify("定位已加入草稿");
+  notify("采集点已加入草稿");
 });
 async function refresh() {
   list(
@@ -87,13 +87,13 @@ async function refresh() {
       meta.textContent = `${new Date(row.created).toLocaleString()} · ${coordinates(row.point)}`;
       el.append(title, text, meta);
     },
-    "本机尚无观察记录。",
+    "本机尚无现场记录。",
   );
 }
 action($("form"), "submit", async () => {
   saveDraft();
   if (!draft.site.trim() || !draft.note.trim())
-    throw new Error("请填写点位和笔记");
+    throw new Error("请填写文物编号与部位和现场笔记");
   await store({ ...draft, created: new Date().toISOString() });
   draft = { id: crypto.randomUUID(), point: null };
   $("form").reset();
@@ -110,7 +110,7 @@ action($("export"), "click", async () => {
   );
   const a = document.createElement("a");
   a.href = url;
-  a.download = "field-notebook.json";
+  a.download = "heritage-restore-note.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
